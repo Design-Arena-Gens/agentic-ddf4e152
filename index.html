@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CCTV - Tiger vs Dog Standoff</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #000;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+        }
+
+        #cctvContainer {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background: #1a1a1a;
+        }
+
+        #canvas {
+            width: 100%;
+            height: 100%;
+            filter: grayscale(0.8) contrast(1.3) brightness(0.7);
+            image-rendering: pixelated;
+        }
+
+        .cctv-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        .noise {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMzAwIj48ZmlsdGVyIGlkPSJhIj48ZmVUdXJidWxlbmNlIGJhc2VGcmVxdWVuY3k9Ii43NSIgc3RpdGNoVGlsZXM9InN0aXRjaCIgdHlwZT0iZnJhY3RhbE5vaXNlIi8+PGZlQ29sb3JNYXRyaXggdHlwZT0ic2F0dXJhdGUiIHZhbHVlcz0iMCIvPjwvZmlsdGVyPjxwYXRoIGQ9Ik0wIDBoMzAwdjMwMEgweiIgZmlsdGVyPSJ1cmwoI2EpIiBvcGFjaXR5PSIuMDUiLz48L3N2Zz4=');
+            opacity: 0.15;
+            animation: noise 0.2s infinite;
+        }
+
+        @keyframes noise {
+            0%, 100% { transform: translate(0, 0); }
+            10% { transform: translate(-5%, -5%); }
+            20% { transform: translate(-10%, 5%); }
+            30% { transform: translate(5%, -10%); }
+            40% { transform: translate(-5%, 15%); }
+            50% { transform: translate(-10%, 5%); }
+            60% { transform: translate(15%, 0); }
+            70% { transform: translate(0, 10%); }
+            80% { transform: translate(-15%, 0); }
+            90% { transform: translate(10%, 5%); }
+        }
+
+        .scanlines {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(0, 0, 0, 0.15),
+                rgba(0, 0, 0, 0.15) 1px,
+                transparent 1px,
+                transparent 2px
+            );
+            pointer-events: none;
+        }
+
+        .timestamp {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #ff0000;
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 0 0 5px #ff0000;
+            font-family: 'Courier New', monospace;
+        }
+
+        .camera-label {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: #ff0000;
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 0 0 5px #ff0000;
+            font-family: 'Courier New', monospace;
+        }
+
+        .rec-indicator {
+            position: absolute;
+            top: 20px;
+            right: 220px;
+            color: #ff0000;
+            font-size: 18px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .rec-dot {
+            width: 12px;
+            height: 12px;
+            background: #ff0000;
+            border-radius: 50%;
+            animation: blink 1s infinite;
+        }
+
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0.3; }
+        }
+
+        .vignette {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(ellipse at center, transparent 0%, transparent 60%, rgba(0,0,0,0.5) 100%);
+            pointer-events: none;
+        }
+
+        .glitch {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+        }
+
+        .fadeout {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.5s;
+        }
+
+        .fadeout.active {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+    <div id="cctvContainer">
+        <canvas id="canvas"></canvas>
+        <div class="cctv-overlay">
+            <div class="noise"></div>
+            <div class="scanlines"></div>
+            <div class="timestamp" id="timestamp"></div>
+            <div class="camera-label">CAM 04</div>
+            <div class="rec-indicator">
+                <div class="rec-dot"></div>
+                <span>REC</span>
+            </div>
+            <div class="vignette"></div>
+            <div class="glitch" id="glitch"></div>
+            <div class="fadeout" id="fadeout"></div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const timestampEl = document.getElementById('timestamp');
+        const fadeout = document.getElementById('fadeout');
+        const glitchEl = document.getElementById('glitch');
+
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+
+        window.addEventListener('resize', () => {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        });
+
+        function updateTimestamp() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const seconds = String(now.getSeconds()).padStart(2, '0');
+            timestampEl.textContent = `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+        }
+
+        setInterval(updateTimestamp, 1000);
+        updateTimestamp();
+
+        class Animal {
+            constructor(x, y, type) {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                this.width = type === 'tiger' ? 180 : 120;
+                this.height = type === 'tiger' ? 140 : 100;
+                this.animationFrame = 0;
+                this.breathingPhase = 0;
+            }
+
+            draw() {
+                ctx.save();
+                this.breathingPhase += 0.02;
+                const breathOffset = Math.sin(this.breathingPhase) * 2;
+
+                if (this.type === 'tiger') {
+                    ctx.fillStyle = '#D87C3A';
+                    ctx.fillRect(this.x, this.y + breathOffset, this.width, this.height);
+                    
+                    ctx.fillStyle = '#1a1a1a';
+                    for (let i = 0; i < 8; i++) {
+                        ctx.fillRect(this.x + 20 + i * 20, this.y + 20 + breathOffset, 8, this.height - 40);
+                    }
+                    
+                    ctx.fillStyle = '#C66A2A';
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2, this.y + 30 + breathOffset, 40, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.fillStyle = '#1a1a1a';
+                    ctx.fillRect(this.x + this.width / 2 - 15, this.y + 20 + breathOffset, 8, 8);
+                    ctx.fillRect(this.x + this.width / 2 + 7, this.y + 20 + breathOffset, 8, 8);
+                    
+                    ctx.fillStyle = '#8B4513';
+                    ctx.fillRect(this.x + 20, this.y + this.height + breathOffset, 20, 40);
+                    ctx.fillRect(this.x + 50, this.y + this.height + breathOffset, 20, 40);
+                    ctx.fillRect(this.x + this.width - 70, this.y + this.height + breathOffset, 20, 40);
+                    ctx.fillRect(this.x + this.width - 40, this.y + this.height + breathOffset, 20, 40);
+                    
+                } else {
+                    ctx.fillStyle = '#8B7355';
+                    ctx.fillRect(this.x, this.y + 30 + breathOffset, this.width, this.height - 30);
+                    
+                    ctx.fillStyle = '#A0826D';
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2, this.y + 30 + breathOffset, 35, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.fillStyle = '#1a1a1a';
+                    ctx.fillRect(this.x + this.width / 2 - 12, this.y + 20 + breathOffset, 6, 6);
+                    ctx.fillRect(this.x + this.width / 2 + 6, this.y + 20 + breathOffset, 6, 6);
+                    
+                    ctx.fillStyle = '#654321';
+                    ctx.fillRect(this.x + 15, this.y + this.height + breathOffset, 15, 30);
+                    ctx.fillRect(this.x + 35, this.y + this.height + breathOffset, 15, 30);
+                    ctx.fillRect(this.x + this.width - 50, this.y + this.height + breathOffset, 15, 30);
+                    ctx.fillRect(this.x + this.width - 30, this.y + this.height + breathOffset, 15, 30);
+                    
+                    ctx.fillStyle = '#6B4423';
+                    ctx.beginPath();
+                    ctx.moveTo(this.x + this.width / 2, this.y + 40 + breathOffset);
+                    ctx.lineTo(this.x + this.width / 2 - 5, this.y + 50 + breathOffset);
+                    ctx.lineTo(this.x + this.width / 2 + 5, this.y + 50 + breathOffset);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+        }
+
+        const tiger = new Animal(width * 0.25, height * 0.45, 'tiger');
+        const dog = new Animal(width * 0.60, height * 0.50, 'dog');
+
+        function drawRoad() {
+            ctx.fillStyle = '#2a2a2a';
+            ctx.fillRect(0, height * 0.65, width, height * 0.35);
+            
+            ctx.fillStyle = '#404040';
+            for (let i = 0; i < width; i += 100) {
+                ctx.fillRect(i, height * 0.8, 50, 5);
+            }
+
+            ctx.fillStyle = '#1a1a1a';
+            ctx.fillRect(0, height * 0.95, width, height * 0.05);
+        }
+
+        function drawStreetlight(x, y) {
+            ctx.fillStyle = '#3a3a3a';
+            ctx.fillRect(x - 5, y, 10, 200);
+            
+            ctx.fillStyle = '#4a4a4a';
+            ctx.fillRect(x - 20, y - 20, 40, 20);
+            
+            const gradient = ctx.createRadialGradient(x, y + 50, 10, x, y + 200, 300);
+            gradient.addColorStop(0, 'rgba(255, 220, 150, 0.3)');
+            gradient.addColorStop(0.5, 'rgba(255, 220, 150, 0.1)');
+            gradient.addColorStop(1, 'rgba(255, 220, 150, 0)');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(x - 250, y, 500, 400);
+        }
+
+        function drawBackground() {
+            ctx.fillStyle = '#0d0d0d';
+            ctx.fillRect(0, 0, width, height * 0.65);
+        }
+
+        function addDigitalArtifacts() {
+            if (Math.random() < 0.02) {
+                ctx.fillStyle = `rgba(${Math.random() * 100}, ${Math.random() * 100}, ${Math.random() * 100}, 0.1)`;
+                ctx.fillRect(
+                    Math.random() * width,
+                    Math.random() * height,
+                    Math.random() * 100 + 20,
+                    Math.random() * 5 + 1
+                );
+            }
+        }
+
+        let startTime = Date.now();
+        let audioContext;
+        let ambientSound, growlSound, barkSound;
+        let audioInitialized = false;
+
+        function initAudio() {
+            if (audioInitialized) return;
+            audioInitialized = true;
+
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+            function createNoise(duration, frequency) {
+                const sampleRate = audioContext.sampleRate;
+                const buffer = audioContext.createBuffer(1, duration * sampleRate, sampleRate);
+                const data = buffer.getChannelData(0);
+                
+                for (let i = 0; i < buffer.length; i++) {
+                    data[i] = (Math.random() * 2 - 1) * 0.1;
+                }
+                
+                return buffer;
+            }
+
+            function playAmbient() {
+                const source = audioContext.createBufferSource();
+                source.buffer = createNoise(2, 100);
+                
+                const filter = audioContext.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.value = 300;
+                
+                const gainNode = audioContext.createGain();
+                gainNode.gain.value = 0.03;
+                
+                source.connect(filter);
+                filter.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                
+                source.start();
+                source.loop = true;
+            }
+
+            function playGrowl() {
+                const oscillator = audioContext.createOscillator();
+                oscillator.type = 'sawtooth';
+                oscillator.frequency.value = 80;
+                
+                const gainNode = audioContext.createGain();
+                gainNode.gain.setValueAtTime(0.2, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 1.5);
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                
+                oscillator.start();
+                oscillator.stop(audioContext.currentTime + 1.5);
+            }
+
+            function playBark() {
+                const oscillator = audioContext.createOscillator();
+                oscillator.type = 'square';
+                oscillator.frequency.value = 400;
+                
+                const gainNode = audioContext.createGain();
+                gainNode.gain.setValueAtTime(0.15, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2);
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                
+                oscillator.start();
+                oscillator.stop(audioContext.currentTime + 0.2);
+            }
+
+            playAmbient();
+
+            setTimeout(() => playGrowl(), 2000);
+            setTimeout(() => playBark(), 4000);
+            setTimeout(() => playGrowl(), 6000);
+            setTimeout(() => playBark(), 7500);
+        }
+
+        document.addEventListener('click', initAudio, { once: true });
+        
+        setTimeout(() => {
+            if (!audioInitialized) {
+                initAudio();
+            }
+        }, 100);
+
+        function animate() {
+            const elapsed = (Date.now() - startTime) / 1000;
+
+            if (elapsed >= 10) {
+                fadeout.classList.add('active');
+                setTimeout(() => {
+                    ctx.fillStyle = '#000';
+                    ctx.fillRect(0, 0, width, height);
+                }, 500);
+                return;
+            }
+
+            drawBackground();
+            drawRoad();
+            drawStreetlight(width * 0.2, 50);
+            drawStreetlight(width * 0.8, 50);
+            
+            tiger.draw();
+            dog.draw();
+            
+            addDigitalArtifacts();
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
